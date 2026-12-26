@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from flow1c import context as runtime
+from flow1c import form_viewer
+from flow1c.form_viewer_install import checked_path
 from flow1c import sources as sources
 from flow1c import storage as storage
 from flow1c import system as system
@@ -21,6 +23,36 @@ from flow1c.workflow import state as gate_state
 from scripts import cc_query_inspector as cc_inspector
 from scripts import flow1c_query_policy as query_policy
 from scripts import flow1c_query_schema as metadata_schema
+
+
+def form_preview(args: argparse.Namespace, *, product_root: Path) -> OperationResult:
+    gate = gate_state.load_gate(args.gate_id, states={"READY"}, product_root=product_root)
+    gate_state.require_gate_tool(gate, "flow1c_form_preview", product_root=product_root)
+    if args.action not in ("list", "render"):
+        raise WorkflowError("Form preview only supports list and render.")
+    _, local = runtime.load_config(product_root=product_root)
+    root = form_viewer.designer_root(local.get("configuration_path"))
+    object_name, forms = form_viewer.form_paths(root, args.object)
+    result = {"state": "READY", "object": object_name, "source": "configuration", "configuration_root": str(root)}
+    if args.action == "list":
+        return OperationResult({**result, "forms": [
+            {"form": name, "source_path": path.relative_to(root).as_posix()}
+            for name, path in forms.items()
+        ]}, 0)
+    if not isinstance(args.form, str) or args.form not in forms:
+        raise WorkflowError("Укажите имя формы из списка для этого объекта.")
+    source = forms[args.form]
+    png, digest, version = form_viewer.render(product_root, root, source)
+    output = checked_path(product_root, Path(".workspace/form-previews") / f"{uuid.uuid4()}.png")
+    storage.atomic_write_bytes(output, png)
+    return OperationResult({
+        **result,
+        "form": args.form,
+        "source_path": source.relative_to(root).as_posix(),
+        "source_sha256": digest,
+        "viewer_version": version,
+        "preview_path": str(output),
+    }, 0)
 
 
 def agent_source_read(args: argparse.Namespace, *, product_root: Path) -> OperationResult:

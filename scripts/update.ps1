@@ -3,6 +3,7 @@ param(
     [switch]$Json,
     [switch]$CheckExternalToolsOnly,
     [switch]$SkipExternalToolUpdates,
+    [switch]$FormViewerOnly,
     [switch]$AllowExternalUpdates,
     [switch]$RepairPrerequisites,
     [string]$UpdateId = "",
@@ -29,6 +30,7 @@ $UpdateLock = $null; $LockAcquired = $false
 $DoctorProfile = ""
 $VenvRepaired = $false
 $UpdateOptions = [ordered]@{ allow_external_updates = [bool]$AllowExternalUpdates; skip_external_tool_updates = [bool]$SkipExternalToolUpdates; repair_prerequisites = [bool]$RepairPrerequisites }
+if ($FormViewerOnly) { $UpdateOptions.form_viewer_only = $true }
 if ($UpdateId -and $UpdateId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
     $InvalidResult = @{ schema_version = 2; state = "BLOCKED"; ready = $false; error = "UpdateId must be a UUID from an update result; no files were changed." }
     if ($Json) { $InvalidResult | ConvertTo-Json } else { Write-Host $InvalidResult.error }
@@ -229,6 +231,12 @@ try {
     try { $LocalConfig = Get-Content -LiteralPath $LocalConfigPath -Raw -Encoding utf8 | ConvertFrom-Json }
     catch { $SettingsReconfirmationRequired = $true; throw "Local configuration is not valid JSON: $($_.Exception.Message)" }
     $TemplateOnly = Test-TemplateOnlyInstall $LocalConfig
+    if ($FormViewerOnly -and ($CheckExternalToolsOnly -or $SkipExternalToolUpdates -or $AllowExternalUpdates)) {
+        throw "FormViewerOnly is a separate update scope. Do not combine it with external-tool overrides."
+    }
+    if ($FormViewerOnly -and -not $LocalConfig.configuration_path) {
+        throw "FormViewerOnly requires configuration_path to point to a Designer XML export."
+    }
     $ConfigSignature = Get-ConfigSignature $LocalConfigPath
     if ($RequestedResume -and -not (Test-Path -LiteralPath $CheckpointPath -PathType Leaf)) { throw "Update checkpoint does not exist. Start a new update without UpdateId." }
     if (Test-Path -LiteralPath $CheckpointPath) {
@@ -238,7 +246,7 @@ try {
         $Head = Invoke-Git @("rev-parse", "HEAD")
         if ($ResumeSnapshot.current_commit -and $ResumeSnapshot.current_commit -ne $Head) { throw "Workflow HEAD changed after this update began. Start a new update without UpdateId; the prior backup is preserved." }
         $ResumeValidated = $true
-        $SameOptions = ($ResumeSnapshot.options.allow_external_updates -eq $UpdateOptions.allow_external_updates -and $ResumeSnapshot.options.skip_external_tool_updates -eq $UpdateOptions.skip_external_tool_updates -and $ResumeSnapshot.options.repair_prerequisites -eq $UpdateOptions.repair_prerequisites)
+        $SameOptions = ($ResumeSnapshot.options.allow_external_updates -eq $UpdateOptions.allow_external_updates -and $ResumeSnapshot.options.skip_external_tool_updates -eq $UpdateOptions.skip_external_tool_updates -and $ResumeSnapshot.options.repair_prerequisites -eq $UpdateOptions.repair_prerequisites -and [bool]$ResumeSnapshot.options.form_viewer_only -eq [bool]$FormViewerOnly)
         if ($ResumeSnapshot.phase -in @("indexes", "doctor", "complete") -and $SameOptions) {
             foreach ($Name in @("PreviousCommit", "CurrentCommit", "PreviousVersion", "CurrentVersion", "BackupDirectory")) {
                 $Property = @{ PreviousCommit = "previous_commit"; CurrentCommit = "current_commit"; PreviousVersion = "previous_version"; CurrentVersion = "current_version"; BackupDirectory = "backup_directory" }[$Name]
@@ -320,13 +328,14 @@ try {
                 $RepairParameters = [ordered]@{ confirmed = $true; repair_prerequisites = $true }
                 if ($AllowExternalUpdates) { $RepairParameters.allow_external_updates = $true }
                 if ($SkipExternalToolUpdates) { $RepairParameters.skip_external_tool_updates = $true }
+                if ($FormViewerOnly) { $RepairParameters.form_viewer_only = $true }
                 $NextActions = @([ordered]@{ action = "update"; parameters = $RepairParameters })
                 Add-Step "Python runtime" "NEEDS_CONFIRMATION" "install Python >=3.10 and safely recreate the project virtual environment"
                 Emit-Result "NEEDS_CONFIRMATION" "A supported project Python is unavailable. Confirm prerequisite repair to continue this same update gate."
                 exit 1
             }
-            if (-not $TemplateOnly) { Stop-OwnedRlm }
-            $RepairProfile = if ($TemplateOnly) { "template-markdown" } else { "analysis" }
+            if (-not $TemplateOnly -and -not $FormViewerOnly) { Stop-OwnedRlm }
+            $RepairProfile = if ($FormViewerOnly) { "conversation" } elseif ($TemplateOnly) { "template-markdown" } else { "analysis" }
             $BootstrapOutput = (& (Join-Path $Root "scripts\bootstrap.ps1") -Profile $RepairProfile -InstallPrerequisites -Json 2>&1 | Out-String).Trim()
             if ($LASTEXITCODE -ne 0) { throw "Prerequisite repair failed: $BootstrapOutput" }
             $VenvVersion = Get-SupportedPythonVersion $VenvPython
@@ -341,13 +350,27 @@ try {
         $MigrationResult = $MigrationOutput | ConvertFrom-Json; Add-Step "Local configuration migration" ([string]$MigrationResult.state) "schema $($MigrationResult.current_schema_version)"
         $LocalConfig = Get-Content -LiteralPath $LocalConfigPath -Raw -Encoding utf8 | ConvertFrom-Json
         $ConfigSignature = Get-ConfigSignature $LocalConfigPath
-        if (-not $TemplateOnly) {
+        if (-not $TemplateOnly -and -not $FormViewerOnly) {
             $ExtensionUpdate = Update-Extension $LocalConfig
             Add-Step "Extension repository" $ExtensionUpdate.state $ExtensionUpdate.detail
         }
 
+        if ($FormViewerOnly -or (-not $TemplateOnly -and -not $SkipExternalToolUpdates -and $LocalConfig.configuration_path)) {
+            $Viewer = (& $VenvPython -m flow1c.form_viewer_install | Out-String) | ConvertFrom-Json
+            Add-Step "1C Form Viewer" ([string]$Viewer.state) ([string]$Viewer.detail)
+            if ($FormViewerOnly -and $Viewer.state -notin @("INSTALLED", "CURRENT")) {
+                throw "1C Form Viewer is unavailable: $($Viewer.detail)"
+            }
+        }
+
         $Apply = $false; $Check = $null
-        if (-not $TemplateOnly -and $SkipExternalToolUpdates) {
+        if ($FormViewerOnly) {
+            $Detail = "only the configuration form viewer was requested"
+            $ExternalState = "SKIPPED"
+            $ExternalTools = [ordered]@{ state = "SKIPPED"; detail = $Detail }
+            $ExtensionUpdate = [ordered]@{ state = "SKIPPED"; previous_commit = ""; current_commit = ""; detail = $Detail }
+            Add-Step "Other 1C tools" "SKIPPED" $Detail
+        } elseif (-not $TemplateOnly -and $SkipExternalToolUpdates) {
             $ExternalTools = [ordered]@{ state = "SKIPPED"; detail = "emergency override requested" }; Add-Step "External tools check" "SKIPPED" "-SkipExternalToolUpdates was specified"
         } elseif (-not $TemplateOnly) {
             $Check = Invoke-ExternalTools "check"; $ExternalTools = $Check.external_tools; $ExternalState = $Check.state; Add-Step "External tools check" $Check.state "before snapshot included"
@@ -380,7 +403,11 @@ try {
             else { Add-Step "External tools update" "CURRENT" "no allowed update is pending" }
         }
     }
-    if ($TemplateOnly) {
+    if ($FormViewerOnly) {
+        $DoctorProfile = "form-viewer"
+        $Indexes = [ordered]@{ state = "SKIPPED"; sources = @() }
+        $ForcedSources = @()
+    } elseif ($TemplateOnly) {
         $Phase = "doctor"
         $TemplateProfile = Get-TemplateUpdateProfile
         if (-not $ResumeLoaded -or $ResumeSnapshot.doctor_profile -ne $TemplateProfile) {

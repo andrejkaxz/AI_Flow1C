@@ -354,6 +354,8 @@ def execute_action(
             command.append("-SkipExternalToolUpdates")
         if parameters.get("repair_prerequisites") or parameters.get("repairPrerequisites"):
             command.append("-RepairPrerequisites")
+        if parameters.get("form_viewer_only") or parameters.get("formViewerOnly"):
+            command.append("-FormViewerOnly")
         if parameters.get("retry_failed_indexes"):
             command.append("-RetryFailedIndexes")
         update_id = parameters.get("update_id") or (

@@ -137,6 +137,7 @@ if ($LocalConfig -and $LocalConfig.bsl_language_server) {
 }
 
 $ExternalToolsSnapshot = [ordered]@{ state = "INVALID"; external_tools = @{}; error = "not checked" }
+$FormViewer = [ordered]@{ state = "NOT_CHECKED"; detail = "Bootstrap Python is unavailable." }
 if (Test-Path -LiteralPath $VenvPython -PathType Leaf) {
     try {
         $ExternalOutput = (& $VenvPython (Join-Path $Root "scripts\external_tools.py") --mode check --offline --json 2>&1 | Out-String).Trim()
@@ -144,6 +145,13 @@ if (Test-Path -LiteralPath $VenvPython -PathType Leaf) {
     }
     catch {
         $ExternalToolsSnapshot = [ordered]@{ state = "INVALID"; external_tools = @{}; error = $_.Exception.Message }
+    }
+    if ($Profile -in @("analysis", "implementation", "full")) {
+        Push-Location -LiteralPath $Root
+        try { $ViewerOutput = Invoke-ExternalText $VenvPython @("-m", "flow1c.form_viewer_install", "--check") }
+        finally { Pop-Location }
+        try { $FormViewer = $ViewerOutput.text | ConvertFrom-Json -ErrorAction Stop }
+        catch { $FormViewer = [ordered]@{ state = "UNAVAILABLE"; detail = "Cannot check 1C Form Viewer." } }
     }
 }
 
@@ -169,6 +177,7 @@ if (-not (Test-Path -LiteralPath $VenvPython -PathType Leaf)) { $BootstrapMissin
 if ($Profile -in @("analysis", "implementation", "full")) {
     if (-not (Test-Path -LiteralPath $RlmServer -PathType Leaf)) { $BootstrapMissing += "rlm-tools-bsl" }
     if (-not (Test-Path -LiteralPath $RlmIndex -PathType Leaf)) { $BootstrapMissing += "rlm-bsl-index" }
+    if ($FormViewer.state -eq "UNAVAILABLE") { $BootstrapMissing += "1c-form-viewer" }
 }
 if ($Profile -in @("implementation", "full") -and -not ($BslCommand -and (Test-Path -LiteralPath $BslCommand -PathType Leaf))) { $BootstrapMissing += "bsl-language-server" }
 if ($Profile -eq "full" -and $ExternalToolsSnapshot.cc_1c_skills.state -ne "OK") { $BootstrapMissing += "cc-1c-skills" }
@@ -232,6 +241,7 @@ $Result = [ordered]@{
         bsl_language_server = $BslCommand
     }
     external_tools = $ExternalToolsSnapshot
+    form_viewer = $FormViewer
     suggestions = [ordered]@{
         project_reference = if ($LocalConfig) { [string]$LocalConfig.project_reference } else { "" }
         workflow_repository_url = $WorkflowUrl

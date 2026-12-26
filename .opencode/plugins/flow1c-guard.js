@@ -165,6 +165,9 @@ export const Flow1CGuard = async ({ client, worktree }) => {
     if (forbidden.has(input.tool)) {
       throw new Error(`Flow1C permits only gated flow1c_* tools; direct ${input.tool} is forbidden`)
     }
+    if (/(^|_)(?:one_c|1c)_form_viewer(?:_|$)/i.test(input.tool.replaceAll("-", "_"))) {
+      throw new Error("Use flow1c_form_preview for read-only access to the Form Viewer")
+    }
     if (["bash", "grep"].includes(input.tool)) {
       if (!activeSession) throw new Error(`Flow1C rejects ${input.tool} before flow1c_begin`)
       const gate = readRecord(path.join(worktree, ".workspace", "agent-gates", `${activeSession.gateID}.json`))
@@ -222,6 +225,14 @@ export const Flow1CGuard = async ({ client, worktree }) => {
       if (!/^[a-f0-9-]{8,64}$/i.test(gateID)) throw new Error("A valid gate_id is required")
       const gatePath = path.join(worktree, ".workspace", "agent-gates", `${gateID}.json`)
       if (!existsSync(gatePath)) throw new Error("The supplied FLOW1C gate does not exist")
+      if (input.tool === "flow1c_form_preview") {
+        const gate = readRecord(gatePath)
+        if (activeSession?.gateID !== gateID || !gate || gate.completed_at || gate.state !== "READY" ||
+            gate.operation !== "consultation" || !gate.available_actions?.includes(input.tool)) {
+          throw new Error("Form preview requires a ready consultation in this session")
+        }
+        if (!["list", "render"].includes(output.args?.action)) throw new Error("Invalid form preview action")
+      }
       if (input.tool === "flow1c_handoff") {
         const gate = readRecord(gatePath)
         const completedDraft = gate?.state === "UNVERIFIED_DRAFT" && !!gate?.completed_at

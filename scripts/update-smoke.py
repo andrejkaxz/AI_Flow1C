@@ -40,6 +40,13 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     for name in ("__init__.py", "update_template_profile.py", "documentation.py", "documentation_policy.py",
                  "errors.py", "storage.py"):
         shutil.copy2(ROOT / "flow1c" / name, seed / "flow1c" / name)
+    (seed / "flow1c/form_viewer_install.py").write_text(
+        "import json,pathlib\n"
+        "with pathlib.Path('.workspace/form-viewer-setup.txt').open('a') as log:\n"
+        " log.write('check\\n')\n"
+        "print(json.dumps({'state':'INSTALLED','detail':'offline fixture'}))\n",
+        encoding="utf-8",
+    )
     (seed / ".opencode/agents").mkdir(parents=True)
     (seed / ".opencode/agents/flow1c-controller.md").write_text("fixture v1", encoding="utf-8")
     (seed / "VERSION").write_text("0.1.0", encoding="utf-8")
@@ -65,6 +72,8 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
         "profile=sys.argv[sys.argv.index('--profile')+1]\n"
         "if profile in ('template-markdown','template-docx'):\n"
         " ready=pathlib.Path(config['documentation_path']).is_dir()\n"
+        "elif profile=='form-viewer':\n"
+        " ready=pathlib.Path(config['configuration_path']).is_dir()\n"
         "else:\n"
         " ready=profile=='project-basic' and all(config.get(k) and IndexManager(root,pathlib.Path(config[k])).status()['state']=='FRESH' for k in ('configuration_path','extension_path'))\n"
         "print(json.dumps({'ready':ready,'state':'READY' if ready else 'BLOCKED','requested_profile':profile}))\n"
@@ -175,6 +184,8 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     update_id, backup = first["update_id"], Path(first["backup_directory"])
     assert first["previous_commit"] == old_head and first["current_commit"] == new_head
     assert first["agent_runtime"]["restart_required"]
+    viewer_log = checkout / ".workspace/form-viewer-setup.txt"
+    assert viewer_log.read_text().splitlines() == ["check"]
     assert (backup / ".flow1c.local.json").read_bytes() == before
     migrated = json.loads(config.read_text(encoding="utf-8-sig"))
     assert migrated["schema_version"] == 2 and migrated["custom_user_setting"] == local["custom_user_setting"]
@@ -188,9 +199,12 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     assert resumed["previous_commit"] == old_head and resumed["current_commit"] == new_head
     assert resumed["backup_directory"] == str(backup)
     assert resumed["agent_runtime"]["restart_required"]
+    assert viewer_log.read_text().splitlines() == ["check"]
     assert (checkout / ".workspace/external-checks.txt").read_text().count("check") == 1
     repeated = update()
     assert repeated["state"] == "READY", repeated
+    assert any(step["name"] == "1C Form Viewer" and step["state"] == "INSTALLED" for step in repeated["steps"])
+    assert viewer_log.read_text().splitlines() == ["check", "check"]
     assert len((cache / "invocations.txt").read_text().splitlines()) == 2
     assert config.read_bytes() == migrated_bytes
     assert all(path.read_bytes() == content for path, content in preserved_documents.items())
@@ -240,6 +254,7 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     config.write_text(json.dumps(template_config), encoding="utf-8")
     external_calls = (checkout / ".workspace/external-checks.txt").read_bytes()
     rlm_calls = (checkout / ".workspace/rlm-starts.txt").read_bytes()
+    viewer_calls = viewer_log.read_bytes()
     markdown = update()
     assert markdown["state"] == "READY" and markdown["doctor_profile"] == "template-markdown", markdown
     assert markdown["external_tools"]["state"] == markdown["indexes"]["state"] == "SKIPPED", markdown
@@ -276,6 +291,7 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     assert recovered["external_state"] == recovered["indexes"]["state"] == "SKIPPED", recovered
     assert (checkout / ".workspace/external-checks.txt").read_bytes() == external_calls
     assert (checkout / ".workspace/rlm-starts.txt").read_bytes() == rlm_calls
+    assert viewer_log.read_bytes() == viewer_calls
     assert bootstrap_profiles.read_text().splitlines() == ["template-docx", "template-docx"]
     assert update("-UpdateId", docx["update_id"])["state"] == "READY"
     assert bootstrap_profiles.read_text().splitlines() == ["template-docx", "template-docx"]
@@ -283,6 +299,14 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     config.write_text(json.dumps({**template_config, "configuration_path": str(sources[0])}), encoding="utf-8")
     partial_project = update()
     assert partial_project["state"] == "BLOCKED" and partial_project["doctor_profile"] == "project-basic", partial_project
+    before_viewer = config.read_bytes()
+    before_rlm = (checkout / ".workspace/rlm-starts.txt").read_bytes()
+    scoped = update("-FormViewerOnly")
+    assert scoped["state"] == "READY" and scoped["doctor_profile"] == "form-viewer", scoped
+    assert scoped["options"]["form_viewer_only"] and scoped["indexes"]["state"] == "SKIPPED"
+    assert config.read_bytes() == before_viewer
+    assert (checkout / ".workspace/rlm-starts.txt").read_bytes() == before_rlm
+    assert update("-FormViewerOnly", "-UpdateId", scoped["update_id"])["state"] == "READY"
     return {"schema_version": 1, "state": "PASSED", "platform": sys.platform,
             "powershell": powershell, "clean_venv_bootstrap": True, "network_used": False,
             "external_boundaries": "synthetic RLM/service/tool fixtures",

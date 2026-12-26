@@ -92,7 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor_scope = doctor.add_mutually_exclusive_group()
     doctor_scope.add_argument(
-        "--profile", choices=runtime.PROFILE_NAMES + ("template-markdown", "template-docx")
+        "--profile", choices=runtime.PROFILE_NAMES + ("template-markdown", "template-docx", "form-viewer")
     )
     doctor_scope.add_argument(
         "--operation", choices=tuple(runtime.load_stages(product_root=ROOT)["operations"])
@@ -353,6 +353,13 @@ def build_parser() -> argparse.ArgumentParser:
     source_read.add_argument("--path")
     source_read.add_argument("--max-chars", type=int, default=80000)
     source_read.set_defaults(handler=cmd_agent_source_read)
+    forms = subparsers.add_parser("form-preview", help="List or render a configured Designer XML form")
+    forms.add_argument("--json-stdin", action="store_true")
+    forms.add_argument("--gate-id")
+    forms.add_argument("--action", choices=("list", "render"), default="list")
+    forms.add_argument("--object")
+    forms.add_argument("--form")
+    forms.set_defaults(handler=cmd_form_preview)
     source_query = subparsers.add_parser(
         "source-query", help="Query indexed BSL sources and record evidence"
     )
@@ -880,6 +887,12 @@ def cmd_agent_git_snapshot(args: argparse.Namespace) -> int:
 def cmd_agent_inspect(args: argparse.Namespace) -> int:
     result = actions_service.agent_inspect(args, product_root=ROOT)
     return emit_result(result)
+
+
+def cmd_form_preview(args: argparse.Namespace) -> int:
+    if getattr(args, "_json_input_fields", set()) - {"gate_id", "action", "object", "form"}:
+        raise WorkflowError("Form preview accepts only gate_id, action, object and form.")
+    return emit_result(source_actions.form_preview(args, product_root=ROOT))
 
 
 def cmd_agent_source_read(args: argparse.Namespace) -> int:

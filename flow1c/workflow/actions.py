@@ -361,6 +361,7 @@ def agent_action(args: argparse.Namespace, *, product_root: Path) -> OperationRe
             ("allow_external_updates", "allowExternalUpdates"),
             ("skip_external_tool_updates", "skipExternalToolUpdates"),
             ("repair_prerequisites", "repairPrerequisites"),
+            ("form_viewer_only", "formViewerOnly"),
         ):
             if flag not in parameters and alias in parameters:
                 parameters[flag] = parameters[alias]

@@ -65,6 +65,8 @@ def allowed_tools_for_mode(mode: str, operation: str | None = None) -> list[str]
         result.insert(-1, "flow1c_document")
     if operation == "query-analysis":
         result[-1:-1] = ["flow1c_cc_inspect", "flow1c_query_schema", "flow1c_query_check"]
+    if operation == "consultation" and mode in ("explore", "draft"):
+        result.insert(-1, "flow1c_form_preview")
     if operation == "interview-preparation":
         result.insert(-1, "flow1c_interview")
     if operation == "code-review" and mode != "formal":

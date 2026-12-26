@@ -479,6 +479,19 @@ export const source_read = tool({
   },
 })
 
+export const form_preview = tool({
+  description: "List forms of a 1C object or render one form to PNG from the configured Designer XML export. Read-only, available in consultation.",
+  args: {
+    gate_id: tool.schema.string(),
+    action: tool.schema.enum(["list", "render"]),
+    object: tool.schema.string().describe("Logical metadata address, e.g. Документ.ЗаказКлиента"),
+    form: tool.schema.string().optional().describe("Exact form name returned by list; required for render"),
+  },
+  async execute(args, context) {
+    return runCli(context.worktree, ["form-preview", "--json-stdin"], JSON.stringify(args))
+  },
+})
+
 export const source_query = tool({
   description: "Execute a Python search plan in an indexed configuration or extension RLM session and record its printed result as evidence. The query states the evidence goal; code must call RLM sandbox helpers and use print() to return a concise answer.",
   args: {

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from flow1c import context as runtime
+from flow1c import form_viewer, form_viewer_install
 from flow1c import setup as setup_service
 from flow1c import sources as sources
 from flow1c import storage as storage
@@ -135,6 +136,24 @@ def _capability_checks(
         )
         _, state, detail = system.extension_source_state(local)
         rows.append(("Extension source", state, system.redact_url_credentials(detail)))
+        return rows
+    if name == "form-viewer":
+        rows = []
+        try:
+            _, local = runtime.load_config(product_root=product_root)
+            root = form_viewer.designer_root(local.get("configuration_path"))
+            rows.append(("configuration_path", "OK", str(root)))
+        except (OSError, WorkflowError) as exc:
+            rows.append(("configuration_path", "ERROR", str(exc)))
+        try:
+            result = form_viewer_install.ensure(product_root, check=True)
+            rows.append(("1C Form Viewer", "OK" if result["state"] == "CURRENT" else "ERROR", result["detail"]))
+        except (OSError, WorkflowError) as exc:
+            rows.append(("1C Form Viewer", "ERROR", str(exc)))
+        try:
+            rows.append(("Browser", "OK", str(form_viewer.browser_executable())))
+        except WorkflowError as exc:
+            rows.append(("Browser", "ERROR", str(exc)))
         return rows
     if name == "template-core":
         return [_module_check("jsonschema", "jsonschema")]
@@ -283,6 +302,8 @@ def profile_doctor(profile: str, *, product_root: Path) -> OperationResult:
         next_actions.append(
             "resume setup or run configure-project.ps1 with confirmed project values"
         )
+    if "form-viewer" in blocked_names:
+        next_actions.append("check configuration_path and Edge/Chrome, then run update.ps1 -FormViewerOnly")
     if "git" in blocked_names:
         next_actions.append("install Git or open a valid Git checkout")
     result = {

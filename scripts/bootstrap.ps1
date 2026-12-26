@@ -69,6 +69,7 @@ trap {
 $EffectiveProfile = if ($Profile) { $Profile } elseif ($MinimalDependencies) { "conversation" } elseif ($InstallDevTools) { "implementation" } elseif ($InstallOfficeTools) { "documents" } else { "analysis" }
 $NeedOffice = $EffectiveProfile -in @("documents", "analysis", "implementation", "full")
 $NeedRlm = $EffectiveProfile -in @("analysis", "implementation", "full")
+$NeedFormViewer = $NeedRlm
 $NeedBsl = $InstallBslLanguageServer -or $EffectiveProfile -in @("implementation", "full")
 $NeedSkills = $InstallCc1cSkills -or $EffectiveProfile -eq "full"
 $VenvPath = Join-Path $Root ".venv"
@@ -85,6 +86,7 @@ if ($ExistingVenvVersion) {
 if ($NeedOffice) { Add-Step "Install document dependencies" "PLANNED" "requirements-capabilities/documents.txt" }
 if ($EffectiveProfile -in @("template-markdown", "template-docx")) { Add-Step "Install template dependencies" "PLANNED" "requirements-capabilities/$EffectiveProfile.txt (no Git, RLM or Office application)" }
 if ($NeedRlm) { Add-Step "Install RLM" "PLANNED" "requirements-capabilities/rlm.txt and start compatible service" }
+if ($NeedFormViewer) { Add-Step "Install 1C Form Viewer" "PLANNED" "verified Windows x64 release; local read-only form previews" }
 if ($NeedBsl) { Add-Step "Install BSL Language Server" "PLANNED" "verified manifest version and SHA-256" }
 if ($NeedSkills) { Add-Step "Install cc-1c-skills" "PLANNED" "explicit opt-in external checkout" }
 if ($Wheelhouse) { Add-Step "Offline wheelhouse" "PLANNED" $Wheelhouse }
@@ -209,6 +211,14 @@ if ($NeedRlm) {
     }
     else { & (Join-Path $PSScriptRoot "start-rlm-tools-bsl.ps1") }
     if ($LASTEXITCODE -ne 0) { throw "RLM startup failed with exit code $LASTEXITCODE; rerun bootstrap with -Resume without -Json for service details." }
+}
+
+if ($NeedFormViewer) {
+    $script:CurrentStep = "1C Form Viewer installation"
+    $ViewerArgs = @("-m", "flow1c.form_viewer_install")
+    if ($NoIndex -or $Wheelhouse) { $ViewerArgs += "--offline" }
+    $Viewer = (& $VenvPython @ViewerArgs | Out-String) | ConvertFrom-Json
+    Add-Step "1C Form Viewer" ([string]$Viewer.state) ([string]$Viewer.detail)
 }
 
 if ($NeedSkills) {

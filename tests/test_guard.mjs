@@ -134,6 +134,24 @@ test("workbook actions require a matching active draft and an allowed action", a
   await assert.rejects(before("write"))
 })
 
+test("form previews require the active consultation and direct viewer tools are denied", async t => {
+  const f = fixture(t)
+  const guard = await Flow1CGuard({ client: f.client, worktree: f.root })
+  const before = (tool, action) => guard["tool.execute.before"](
+    { sessionID: f.sessionID, tool },
+    { args: { gate_id: f.id, action } },
+  )
+  const scope = { operation: "consultation", mode: "explore", available_actions: ["flow1c_form_preview"] }
+  f.gate("READY", scope)
+  await assert.rejects(before("flow1c_form_preview", "list"), /in this session/)
+  await f.after(guard, "flow1c_begin", f.gate("READY", scope))
+  for (const action of ["list", "render"]) await assert.doesNotReject(before("flow1c_form_preview", action))
+  await assert.rejects(before("flow1c_form_preview", "edit"), /Invalid form preview action/)
+  await assert.rejects(before("one_c_form_viewer_native_convert_xlsx_to_template"), /read-only/)
+  f.gate("READY", { ...scope, operation: "query-analysis" })
+  await assert.rejects(before("flow1c_form_preview", "list"), /ready consultation/)
+})
+
 test("a direct question is allowed before begin and while running", async t => {
   const f = fixture(t)
   const guard = await Flow1CGuard({ client: f.client, worktree: f.root })

@@ -21,6 +21,7 @@ The same CLI contract is used by OpenCode, Codex, and Claude Code. In environmen
 | `flow1c_inspect` | `flow1c.py agent-inspect --json-stdin` |
 | `flow1c_diff` | `flow1c.py agent-diff --json-stdin` |
 | `flow1c_source_read` | `flow1c.py agent-source-read --json-stdin` |
+| `flow1c_form_preview` | `flow1c.py form-preview --json-stdin`; в консультации указать логический адрес `object`, `action=list` или `action=render` и имя `form` для PNG. [Инструкция](setup.md#просмотр-форм-из-xml-выгрузки) |
 | `flow1c_source_query` | `flow1c.py source-query --json-stdin` (`query` = цель evidence, `code` = Python для `rlm_execute` с `print()`) |
 | `flow1c_cc_inspect` | `flow1c.py cc-inspect --json-stdin`; только фиксированные read-only операции `meta-info`/`skd-info`, относительный XML-путь и активный `query-analysis` gate |
 | `flow1c_query_schema` | `flow1c.py query-schema --json-stdin`; точные поля одного XML-объекта, `source`, относительный `path`, для конфигурации/расширения `rlm_evidence_id` с тем же путём |
