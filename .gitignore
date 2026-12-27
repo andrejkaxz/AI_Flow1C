@@ -6,6 +6,7 @@
 
 # User-specific configuration and cloned dependencies.
 .flow1c.local.json
+/.codex/config.toml
 .env
 .env.*
 !.env.example

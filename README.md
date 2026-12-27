@@ -166,8 +166,10 @@ Gitea использует `FLOW1C_GITEA_TOKEN`. [Установка и проф
 ## Codex
 
 Агент читает корневой `AGENTS.md`, определяет намерение, выбирает основной навык
-из `.agents/skills/flow1c-*` и использует CLI gates. Endpoint RLM описан в
-`.codex/config.toml`; сервер подключается по выбранному профилю setup.
+из `.agents/skills/flow1c-*` и использует CLI gates. Для прямого подключения RLM
+в Codex скопируйте `.codex/config.example.toml` в локальный `.codex/config.toml`,
+если файла ещё нет. Сервер запускается по выбранному профилю setup.
+[Сохранение настроек при обновлении](docs/update.md#локальные-настройки-mcp-для-codex).
 
 ## Claude Code
 

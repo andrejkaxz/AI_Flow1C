@@ -49,6 +49,8 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     )
     (seed / ".opencode/agents").mkdir(parents=True)
     (seed / ".opencode/agents/flow1c-controller.md").write_text("fixture v1", encoding="utf-8")
+    (seed / ".codex").mkdir()
+    (seed / ".codex/config.toml").write_text("# legacy tracked Codex config\n", encoding="utf-8")
     (seed / "VERSION").write_text("0.1.0", encoding="utf-8")
     (seed / ".gitignore").write_text(".workspace/\n.venv/\n.flow1c.local.json\n__pycache__/\n")
     (seed / "config").mkdir()
@@ -92,6 +94,9 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     git_run("clone", str(seed), str(checkout), cwd=parent)
     (seed / "VERSION").write_text("0.1.1")
     (seed / ".opencode/agents/flow1c-controller.md").write_text("fixture v2")
+    (seed / ".codex/config.toml").rename(seed / ".codex/config.example.toml")
+    with (seed / ".gitignore").open("a", encoding="utf-8") as ignore:
+        ignore.write("/.codex/config.toml\n")
     git_run("add", ".")
     git_run("commit", "-m", "fixture upgrade")
     new_head = git_run("rev-parse", "HEAD")
@@ -174,6 +179,12 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     assert blocked_extension["state"] == "BLOCKED" and "remote URL" in blocked_extension["error"], blocked_extension
     blocked_backup = Path(blocked_extension["backup_directory"])
     assert (blocked_backup / ".flow1c.local.json").read_bytes() == before
+    codex_relative_path = ".codex/config.toml"
+    codex_config = checkout / codex_relative_path
+    assert not codex_config.exists()
+    assert git_run("check-ignore", "--", codex_relative_path, cwd=checkout) == codex_relative_path
+    codex_settings = b'[mcp_servers.fixture]\nurl = "http://127.0.0.1:12345/mcp"\n'
+    codex_config.write_bytes(codex_settings)
     git_run("remote", "set-url", "origin", extension_url, cwd=extension)
     first = update("-UpdateId", blocked_extension["update_id"])
     assert first["update_id"] == blocked_extension["update_id"]
@@ -277,6 +288,7 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     assert docx["state"] == "READY" and docx["doctor_profile"] == "template-docx", docx
     assert docx["current_commit"] == git_run("rev-parse", "HEAD")
     assert config.read_bytes() == (Path(docx["backup_directory"]) / ".flow1c.local.json").read_bytes() == template_bytes
+    assert codex_config.read_bytes() == codex_settings
     bootstrap_profiles = checkout / ".workspace/bootstrap-profiles.txt"
     assert bootstrap_profiles.read_text().splitlines() == ["template-docx"]
 
@@ -307,10 +319,19 @@ def smoke(parent: Path, powershell: str = "powershell.exe") -> dict:
     assert config.read_bytes() == before_viewer
     assert (checkout / ".workspace/rlm-starts.txt").read_bytes() == before_rlm
     assert update("-FormViewerOnly", "-UpdateId", scoped["update_id"])["state"] == "READY"
+
+    (seed / codex_relative_path).write_text("# upstream must not replace the local config\n", encoding="utf-8")
+    git_run("add", "--force", "--", codex_relative_path)
+    git_run("commit", "-m", "upstream accidentally tracks the local Codex path")
+    collision = update("-FormViewerOnly")
+    assert collision["state"] == "BLOCKED" and codex_relative_path in collision["error"], collision
+    assert git_run("rev-parse", "HEAD", cwd=checkout) == scoped["current_commit"]
+    assert codex_config.read_bytes() == codex_settings
     return {"schema_version": 1, "state": "PASSED", "platform": sys.platform,
             "powershell": powershell, "clean_venv_bootstrap": True, "network_used": False,
             "external_boundaries": "synthetic RLM/service/tool fixtures",
-            "checks": ["fast-forward upgrade", "legacy configuration migration", "user field preservation", "v2 documentation, local memory and legacy approvals preserved",
+            "checks": ["fast-forward upgrade", "local Codex MCP survives updates and blocks path collisions",
+                       "legacy configuration migration", "user field preservation", "v2 documentation, local memory and legacy approvals preserved",
                        "blocked extension recovery on the same checkpoint and original backup",
                        "two background sources", "same checkpoint and backup on resume",
                        "restart requirement preserved", "no repeated fetch/tool check on resume",

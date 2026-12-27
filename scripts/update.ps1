@@ -307,7 +307,7 @@ try {
         if ($Parts.Count -lt 2) { throw "Cannot parse Git divergence." }
         if ([int]$Parts[0] -gt 0) { throw "Local branch '$Branch' contains commits not present in $Upstream." }
         if ([int]$Parts[1] -gt 0) {
-            $null = Invoke-Git @("merge", "--ff-only", $Upstream); $CurrentCommit = Invoke-Git @("rev-parse", "HEAD"); $CurrentVersion = Get-ProductVersion
+            $null = Invoke-Git @("merge", "--ff-only", "--no-overwrite-ignore", $Upstream); $CurrentCommit = Invoke-Git @("rev-parse", "HEAD"); $CurrentVersion = Get-ProductVersion
             Add-Step "Workflow files" "UPDATED" "$PreviousCommit -> $CurrentCommit"
         } else { Add-Step "Workflow files" "CURRENT" $CurrentCommit }
         $AdapterChanges = @()
