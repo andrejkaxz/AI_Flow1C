@@ -160,7 +160,7 @@ class OpenCodeContractTests(unittest.TestCase):
         self.assertIn('command.append("-RepairPrerequisites")', cli)
         self.assertIn('[switch]$RepairPrerequisites', updater)
         self.assertIn('Emit-Result "NEEDS_CONFIRMATION"', updater)
-        self.assertIn('if (-not $TemplateOnly) { Stop-OwnedRlm }', updater)
+        self.assertIn('if (-not $TemplateOnly -and -not $FormViewerOnly) { Stop-OwnedRlm }', updater)
         self.assertIn('-Profile $RepairProfile -InstallPrerequisites', updater)
         self.assertIn('start-rlm-tools-bsl.ps1") *>&1', updater)
 
